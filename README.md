@@ -39,8 +39,8 @@ docker run -d --name dsh --init --user 0:0 \
 
 # 3. 容器内启动 web + socat Unix socket 中继（见 docker/README.md §3.3）
 
-# 4. Windows 笔记本经 SSH 隧道访问（见 docker/README.md §4）
-ssh -N -L 3080:/home/<user>/.dsh/dsh.sock <user>@server
+# 4. Windows 笔记本经 SSH 隧道访问（见 docker/README.md §4；一键脚本见 windows/tunnel.bat.example）
+ssh -N -L 3080:/home/<user>/.dsh/dsh.sock -p <SSH端口> <user>@server
 ```
 
 ## 为什么不用社区镜像

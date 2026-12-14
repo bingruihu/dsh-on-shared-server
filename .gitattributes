@@ -10,6 +10,10 @@
 Dockerfile text eol=lf
 entrypoint.sh text eol=lf
 
+# Windows 批处理必须 CRLF（cmd 对 LF-only 文件的 goto 标签扫描不可靠）
+*.bat      text eol=crlf
+*.bat.example text eol=crlf
+
 # 二进制文件不做换行处理
 *.png  binary
 *.jpg  binary

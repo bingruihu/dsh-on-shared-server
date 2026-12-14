@@ -6,6 +6,9 @@
 *.sock
 .dsh/
 
+# Windows 本地隧道脚本（含真实 IP/token，不入库；模板见 windows/tunnel.bat.example）
+windows/*.bat
+
 # 编辑器与系统文件
 .DS_Store
 Thumbs.db

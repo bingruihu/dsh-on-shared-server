@@ -176,11 +176,15 @@ ls -la ~/.dsh/dsh.sock && docker exec dsh ss -tln | grep 3080
 
 ### 4.2 Windows 侧：建立隧道
 
-Windows 10+ 自带 OpenSSH 客户端，任意终端（PowerShell / Windows Terminal / MobaXterm 本地终端均可）执行：
+**一键脚本（推荐）**：仓库提供模板 [`windows/tunnel.bat.example`](../windows/tunnel.bat.example)——复制为 `tunnel.bat`（已被 .gitignore 忽略，真实 IP/token 不会进入公开仓库），填好服务器 IP/SSH 端口/用户名后双击运行：自动建立**含断线重连**的隧道，并打开带 token 的浏览器页面；之后每次仅需按提示更新脚本里的 `DSH_TOKEN` 一行。
+
+手动方式：Windows 10+ 自带 OpenSSH 客户端，任意终端（PowerShell / Windows Terminal / MobaXterm 本地终端均可）执行：
 
 ```powershell
-ssh -N -L 3080:/home/<user>/.dsh/dsh.sock <user>@服务器地址
+ssh -N -L 3080:/home/<user>/.dsh/dsh.sock -p <SSH端口> <user>@服务器地址
 ```
+
+> 注意：关闭终端窗口会断开隧道（前台 ssh 进程随窗口终止）；要"关窗口仍保活"可加 `-f` 放后台（停止用 `Get-Process ssh | Stop-Process`），或用上面的脚本（隧道在独立最小化窗口中，带自动重连）。
 
 - `-N`：只做端口转发，不打开远程 shell。
 - `-L 3080:<socket路径>`：本地 3080 ↔ 服务器上的 Unix socket。**socket 路径是服务器上的路径**（本方案中即 NFS 家目录内的 `~/.dsh/dsh.sock`）。
