@@ -1,41 +1,41 @@
 @echo off
-chcp 65001 >nul
 REM ============================================================
-REM dsh web 隧道一键启动（Windows）—— 占位模板
-REM 使用：复制本文件为 tunnel.bat（已被 .gitignore 忽略，真实
-REM       IP/token 不会进公开仓库），填好下面三处固定配置和
-REM       DSH_TOKEN 后双击运行；token 每次重启 web 都会变，
-REM       届时只改 DSH_TOKEN 一行。
-REM 依赖：Windows 10+ 自带 OpenSSH；服务器侧需已起 dsh web + socat
-REM       （见 docker/README.md §3.3）
+REM dsh web SSH tunnel launcher (Windows) -- placeholder template
+REM Usage: copy this file to tunnel.bat (git-ignored, so your real
+REM        IP/token never enters the public repo), fill in the fixed
+REM        config and DSH_TOKEN, then double-click.
+REM The token rotates on every "dsh web" restart; afterwards you only
+REM edit the DSH_TOKEN line.
+REM Requires: Windows 10+ built-in OpenSSH; on the server side,
+REM           dsh web + socat must be running (docker/README.md S3.3)
+REM Note: pure ASCII + CRLF on purpose -- cmd.exe mangles UTF-8/GBK
+REM       batch files (byte-offset corruption after chcp).
 REM ============================================================
 
-REM —— 每次按需修改 ——
-set DSH_TOKEN=把web.log里的token粘到这里
+REM -- edit per run --
+set DSH_TOKEN=paste-token-from-web.log-here
 
-REM —— 固定配置（按你的服务器填写）——
-set SSH_HOST=服务器IP
-set SSH_PORT=该服务器对应的SSH端口
-set SSH_USER=你在服务器上的用户名
+REM -- fixed config (edit only when switching server/port/user) --
+set SSH_HOST=your.server.ip
+set SSH_PORT=the-ssh-port-for-this-server
+set SSH_USER=your-username-on-server
 
 set LOCAL_PORT=3080
 set SOCK_PATH=/home/%SSH_USER%/.dsh/dsh.sock
 
-REM 在独立的最小化窗口启动隧道（带断线自动重连），窗口存在=隧道存在
 start "dsh-tunnel" /min cmd /c "%~f0" tunnel
 
-REM 等隧道建立后打开带 token 的浏览器页面
 timeout /t 8 /nobreak >nul
 start "" "http://127.0.0.1:%LOCAL_PORT%/?token=%DSH_TOKEN%"
 echo.
-echo 浏览器已打开。隧道在后台窗口 dsh-tunnel 中运行，请勿关闭该窗口。
-echo 停止隧道：关闭 dsh-tunnel 窗口，或运行 taskkill /F /IM ssh.exe
-echo （token 失效/改 token 后：关闭隧道窗口，改本文件 DSH_TOKEN 行，重跑）
+echo Browser opened. Tunnel runs in the minimized "dsh-tunnel" window.
+echo Stop tunnel   : close the dsh-tunnel window, or: taskkill /F /IM ssh.exe
+echo Token changed : close tunnel window, edit DSH_TOKEN, run again.
 timeout /t 10 >nul
 exit /b
 
 :tunnel
 ssh -N -L %LOCAL_PORT%:%SOCK_PATH% -p %SSH_PORT% -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes %SSH_USER%@%SSH_HOST%
-echo 隧道断开，3 秒后自动重连（Ctrl+C 可停止）...
+echo Tunnel dropped, retrying in 3s (Ctrl+C to stop)...
 timeout /t 3 /nobreak >nul
 goto tunnel
