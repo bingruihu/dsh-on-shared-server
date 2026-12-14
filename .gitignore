@@ -1,0 +1,15 @@
+# ZCode 工作目录
+.zcode/
+
+# 运行时产物（日志 / socket / dsh 状态）
+*.log
+*.sock
+.dsh/
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
