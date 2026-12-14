@@ -1,4 +1,5 @@
 @echo off
+setlocal
 REM ============================================================
 REM dsh web SSH tunnel launcher (Windows) -- placeholder template
 REM Usage: copy this file to tunnel.bat (git-ignored, so your real
@@ -6,11 +7,14 @@ REM        IP/token never enters the public repo), fill in the fixed
 REM        config and DSH_TOKEN, then double-click.
 REM The token rotates on every "dsh web" restart; afterwards you only
 REM edit the DSH_TOKEN line.
-REM Requires: Windows 10+ built-in OpenSSH; on the server side,
-REM           dsh web + socat must be running (docker/README.md S3.3)
+REM Requires: Windows 10+ OpenSSH; server-side dsh web + socat up
+REM           (docker/README.md S3.3)
 REM Note: pure ASCII + CRLF on purpose -- cmd.exe mangles UTF-8/GBK
 REM       batch files (byte-offset corruption after chcp).
 REM ============================================================
+
+REM tunnel mode: jump straight to the ssh retry loop (spawned below)
+if /i "%~1"=="tunnel" goto tunnel
 
 REM -- edit per run --
 set DSH_TOKEN=paste-token-from-web.log-here
@@ -23,19 +27,42 @@ set SSH_USER=your-username-on-server
 set LOCAL_PORT=3080
 set SOCK_PATH=/home/%SSH_USER%/.dsh/dsh.sock
 
-start "dsh-tunnel" /min cmd /c "%~f0" tunnel
+REM if a tunnel is already listening, do not spawn a second one
+netstat -an | findstr ":3080" | findstr "LISTENING" >nul && goto open
 
-timeout /t 8 /nobreak >nul
+echo Starting tunnel in the "dsh-tunnel" window...
+start "dsh-tunnel" cmd /c "%~f0" tunnel
+
+REM wait up to 20s for the tunnel port to come up
+set /a tries=0
+:waitport
+netstat -an | findstr ":3080" | findstr "LISTENING" >nul && goto open
+set /a tries+=1
+if %tries% geq 10 goto portfail
+timeout /t 2 /nobreak >nul
+goto waitport
+
+:open
 start "" "http://127.0.0.1:%LOCAL_PORT%/?token=%DSH_TOKEN%"
 echo.
-echo Browser opened. Tunnel runs in the minimized "dsh-tunnel" window.
-echo Stop tunnel   : close the dsh-tunnel window, or: taskkill /F /IM ssh.exe
-echo Token changed : close tunnel window, edit DSH_TOKEN, run again.
-timeout /t 10 >nul
+echo Browser opened.
+echo Tunnel    : runs in the "dsh-tunnel" window (keep it open).
+echo Stop      : close that window, or: taskkill /F /IM ssh.exe
+echo New token : close tunnel window, edit DSH_TOKEN above, rerun.
+pause
+exit /b
+
+:portfail
+echo.
+echo ERROR: tunnel port %LOCAL_PORT% not up after 20 seconds. Browser NOT opened.
+echo  - first run: open the "dsh-tunnel" window -- it may be waiting for the
+echo    host-key confirmation (type yes) or your SSH password.
+echo  - check the server: dsh web + socat must be running (README S3.3).
+pause
 exit /b
 
 :tunnel
 ssh -N -L %LOCAL_PORT%:%SOCK_PATH% -p %SSH_PORT% -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes %SSH_USER%@%SSH_HOST%
-echo Tunnel dropped, retrying in 3s (Ctrl+C to stop)...
+echo Tunnel dropped, retrying in 3s (close this window or Ctrl+C to stop)...
 timeout /t 3 /nobreak >nul
 goto tunnel
