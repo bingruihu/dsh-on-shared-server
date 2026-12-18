@@ -80,7 +80,7 @@ docker run -d --name dsh ... dsh:pin    # 命令原封不动
 | `sed` 换清华 apt 源 | `deb.debian.org` 直连慢；bookworm 起源文件为 deb822 格式（`/etc/apt/sources.list.d/debian.sources`），一条 sed 同时覆盖 debian 与 debian-security |
 | `NPM_CONFIG_REGISTRY` = npmmirror | 构建期与运行期（`dsh plugin` 安装等）都用国内源；可 `docker run -e` 覆盖 |
 | 编译链装完即清 | `python3 make g++` 在同一 RUN 层内随 node-pty 等原生模块编译需要而存在，装完 purge，不进最终层 |
-| 常驻工具 | git / curl / jq / less / iproute2(ss) / procps / ripgrep / **socat**（中继依赖）/ unzip + pnpm |
+| 常驻工具 | git / curl / jq / less / iproute2(ss) / procps / ripgrep / **socat**（中继依赖）/ unzip / **openssh-client**（容器内 git push via SSH）+ pnpm |
 | `entrypoint.sh` 透传式入口 | `docker run dsh:pin <参数>`：首参是可执行程序（sleep/bash/node…）则原样 exec，否则视为 dsh 子命令（如 `dsh:pin web`）。修正了 `ENTRYPOINT ["dsh"]` 下 `sleep infinity` 被误当作 dsh 任务的问题 |
 | `DSH_TELEMETRY_DISABLED=1` | 关闭遥测 |
 
@@ -88,7 +88,7 @@ docker run -d --name dsh ... dsh:pin    # 命令原封不动
 
 ```bash
 docker run --rm dsh:pin --version          # 应输出 0.3.0-rc.2
-docker run --rm dsh:pin bash -c 'command -v git jq rg socat ss curl pnpm; node -v; pnpm -v'
+docker run --rm dsh:pin bash -c 'command -v git jq rg socat ss curl ssh pnpm; node -v; pnpm -v'
 
 # GPU 冒烟测试（需先满足 §3.1.1 的 rootless NVIDIA 前置条件；应列出 8 张 GPU）
 docker run --rm --gpus all dsh:pin nvidia-smi -L

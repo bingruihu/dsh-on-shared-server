@@ -54,9 +54,10 @@ RUN set -eux; \
     sed -i "s@deb.debian.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
     apt-get update; \
     # 常驻工具最小集：agent 工作与既定验证流程所需
-    # (git 仓库操作 / curl 调试 / jq JSON 处理 / iproute2 提供 ss 用于端口隔离验证)
+    # (git 仓库操作 / curl 调试 / jq JSON 处理 / iproute2 提供 ss 用于端口隔离验证
+    #  / openssh-client 供容器内 git push via SSH)
     apt-get install -y --no-install-recommends \
-        ca-certificates curl git jq less iproute2 procps ripgrep socat unzip; \
+        ca-certificates curl git jq less iproute2 procps ripgrep socat unzip openssh-client; \
     # node-pty 等原生模块构建期可能需编译链；装完即清，不进最终层
     apt-get install -y --no-install-recommends python3 make g++; \
     npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" "pnpm@${PNPM_VERSION}"; \
