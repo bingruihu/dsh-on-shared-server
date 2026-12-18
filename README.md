@@ -11,6 +11,7 @@
 - **配置/会话共享**：整个家目录按原路径挂载，容器内外共用同一份 `~/.dsh`（凭证、profiles、会话）
 - **版本钉死**：dsh 版本构建期烧入镜像，双 tag（版本 tag 不可变 + `pin` 别名）支持审计与回滚
 - **国内网络友好**：apt 走清华源、npm 走 npmmirror、Docker Hub 走国内 mirror 的完整绕行记录
+- **GPU 全量直通**：`--gpus all` 授权宿主机全部 8 张共享 RTX 4090；rootless 前置配置与验证见 [docker/README.md §3.1.1](docker/README.md#311-gpu-授权与-rootless-docker-前置配置)
 
 ## 目录结构
 
@@ -31,8 +32,9 @@
 # 1. 构建镜像（国内网络先按 docker/README.md §2.1 处理基础镜像源）
 cd docker && docker build -t dsh:<version> -t dsh:pin .
 
-# 2. 启动持久容器（空闲常驻，无任何端口发布）
+# 2. 启动持久容器（空闲常驻，无任何端口发布；授权全部 8 张共享 GPU）
 docker run -d --name dsh --init --user 0:0 \
+  --gpus all \
   -e HOME="$HOME" -e DSH_HOME="$HOME/.dsh" \
   -v "$HOME":"$HOME" -w "$HOME" \
   dsh:pin
@@ -50,5 +52,7 @@ ssh -N -L 3080:/home/<user>/.dsh/dsh.sock -p <SSH端口> <user>@server
 ## 环境假设
 
 - 共享 Linux 服务器，无（或不使用）root 权限，已配置 rootless docker（[安装指南](https://docs.docker.com/engine/security/rootless/)）
+- 宿主机已安装 NVIDIA 驱动与 NVIDIA Container Toolkit；rootless Docker 已注册 `nvidia` runtime，且 `/etc/nvidia-container-runtime/config.toml` 中 `no-cgroups = true`（检查与配置步骤见 [docker/README.md §3.1.1](docker/README.md#311-gpu-授权与-rootless-docker-前置配置)）
+- GPU 为共享资源：容器可见全部 8 张卡，没有显存/算力隔离，使用前请自行查看占用并与其他用户协调
 - 家目录在 NFS 上：docker data-root 已指向本地盘（overlay2 无法在 NFS 上运行），且**本方案实测 NFS 支持 unix socket**（中继 socket 存放于 `~/.dsh`）
 - 客户端为 Windows 10+（自带 OpenSSH），亦适用任何有 ssh 的环境

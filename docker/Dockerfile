@@ -7,9 +7,14 @@
 # 运行（承接既定方案：不发布端口，容器内 root 经 rootless uid 映射
 # 即宿主机本用户；web 端口只存在于容器 netns 内，全局不可探测）:
 #   docker run -d --name dsh --init --user 0:0 \
+#     --gpus all \
 #     -e HOME="$HOME" -e DSH_HOME="$HOME/.dsh" \
 #     -v "$HOME":"$HOME" -w "$HOME" \
 #     dsh:pin
+#
+#   GPU 授权（本服务器 8 卡共享，全部可用）依赖宿主机 rootless NVIDIA 配置
+#   （daemon.json 注册 nvidia runtime + config.toml 中 no-cgroups = true），
+#   详见 docker/README.md §3.1.1。
 #
 #   默认 CMD 是 sleep infinity（空闲常驻，配合 exec 使用）:
 #     docker exec -it dsh dsh                    # CLI 模式

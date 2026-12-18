@@ -19,6 +19,7 @@ Windows 笔记本                      服务器 (rootless docker)              
 - **唯一对外通道**是 Unix socket（`~/.dsh/dsh.sock`，权限 600）+ 你自己的 SSH 登录。
 - **容器 root = 宿主机本用户**（rootless uid 映射），容器写入家目录的文件属主就是你自己。
 - **配置/凭证/会话共享**：整个家目录按原路径挂载，容器内外读写同一个 `~/.dsh`。
+- **GPU 全量直通**：`--gpus all` 把宿主机 8 张共享 RTX 4090 全部授权给容器（rootless 前置配置见 [§3.1.1](#311-gpu-授权与-rootless-docker-前置配置)）。
 
 ---
 
@@ -88,6 +89,9 @@ docker run -d --name dsh ... dsh:pin    # 命令原封不动
 ```bash
 docker run --rm dsh:pin --version          # 应输出 0.3.0-rc.2
 docker run --rm dsh:pin bash -c 'command -v git jq rg socat ss curl pnpm; node -v; pnpm -v'
+
+# GPU 冒烟测试（需先满足 §3.1.1 的 rootless NVIDIA 前置条件；应列出 8 张 GPU）
+docker run --rm --gpus all dsh:pin nvidia-smi -L
 ```
 
 ---
@@ -100,6 +104,7 @@ docker run --rm dsh:pin bash -c 'command -v git jq rg socat ss curl pnpm; node -
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock   # ~/.bashrc 已有，保险起见
 
 docker run -d --name dsh --init --user 0:0 \
+  --gpus all \
   -e HOME="$HOME" -e DSH_HOME="$HOME/.dsh" \
   -v "$HOME":"$HOME" -w "$HOME" \
   dsh:pin
@@ -113,7 +118,47 @@ docker run -d --name dsh --init --user 0:0 \
 | `-e HOME/DSH_HOME` | 指向挂载进来的真实家目录，配置/凭证/会话与宿主机共用同一份 `~/.dsh` |
 | `-v "$HOME":"$HOME"` | 整个家目录按**原路径**挂载——容器内外路径完全一致，agent 访问任意目录无需逐个挂载 |
 | `--init` | tini 作为 PID 1，正确转发信号、回收僵尸进程 |
+| `--gpus all` | 把宿主机全部 8 张共享 GPU 的设备节点与驱动库注入容器（本服务器 8 卡全员共用）。**必须在创建容器时指定**，`docker update`/`docker exec` 不能追加；修改后需删除重建容器 |
 | 无 `-p` | 不发布端口（关键），web 端口只存在于容器 netns 内 |
+
+### 3.1.1 GPU 授权与 rootless Docker 前置配置
+
+本服务器 8 张 RTX 4090 为共享资源，所有用户均可使用，因此启动命令使用 `--gpus all` 授权全部显卡。GPU 设备节点与驱动库由 NVIDIA Container Toolkit 在创建容器时注入，不烧进镜像。
+
+**宿主机前置条件**（rootless Docker；换机或首次启用 GPU 时确认）：
+
+1. rootless daemon 必须注册 `nvidia` runtime。本服务器 `~/.config/docker/daemon.json` 已配置 `"default-runtime": "nvidia"`；若缺失可执行：
+   ```bash
+   nvidia-ctk runtime configure --runtime=docker --config=$HOME/.config/docker/daemon.json
+   systemctl --user restart docker
+   ```
+2. rootless 模式无法管理 cgroup 设备权限，Toolkit 配置需关闭 cgroup。检查：
+   ```bash
+   grep -n 'no-cgroups' /etc/nvidia-container-runtime/config.toml
+   # 期望: no-cgroups = true
+   ```
+   若未设置，需管理员在宿主机执行（该设置对本机所有容器生效）：
+   ```bash
+   sudo nvidia-ctk config --set nvidia-container-cli.no-cgroups --in-place
+   systemctl --user restart docker
+   ```
+3. 运行 rootless dockerd 的宿主机用户需有权限访问 `/dev/nvidia*`（可在宿主机以该用户执行 `nvidia-smi -L` 确认；无权限则找管理员调整设备权限/用户组）。
+
+**验证**（容器启动后）：
+
+```bash
+docker exec dsh nvidia-smi -L        # 期望列出 8 张 RTX 4090
+docker exec dsh ls -l /dev/nvidia*   # 期望存在 /dev/nvidia0..7、nvidiactl 等设备节点
+docker inspect dsh --format '{{json .HostConfig.DeviceRequests}}'   # 应为非 null 的 GPU 请求
+```
+
+`nvidia-smi` 由 Toolkit 注入（`utility` 驱动能力）；`--gpus all` 默认授予 `compute,utility`。如需 OpenGL/Vulkan 渲染或视频编解码，可改为 `--gpus 'all,"capabilities=compute,utility,graphics,video"'` 或在容器内设置 `NVIDIA_DRIVER_CAPABILITIES`。
+
+**关于镜像与 CUDA 用户态**：本镜像基于 `node:24.22.3-slim`，不含 Python/CUDA toolkit；GPU 授权只注入宿主机驱动库和设备节点。使用 PyTorch 等框架时可直接使用家目录中的 Python/conda 环境（其 wheel 自带 CUDA 运行时）；需要 `nvcc` 编译或系统级 CUDA toolkit 时须另行扩展镜像。另，本次改动前创建的容器没有 `--gpus`，必须按下文命令删除重建后才能获得 GPU。
+
+> 若 `--gpus all` 报 `could not select device driver ... with capabilities: [[gpu]]`，先确认 daemon.json 的 `nvidia` runtime 已注册并重启了 rootless daemon，且已设置 `no-cgroups = true`；也可用等价写法 `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all` 显式授权。
+
+> **注意（DSH 进程沙箱）**：DSH 的 bash/子进程工具默认在 `workspace-write` 权限下运行，Landlock 仅允许写工作区/临时目录，因此会拒绝以读写方式打开 `/dev/nvidia*`，表现为 agent 内执行 `nvidia-smi`/CUDA 时报 `Failed to initialize NVML: Unknown Error`；而容器本身（如宿主机 `docker exec dsh nvidia-smi -L`）不受此限制。需要在 dsh 会话内跑 GPU 任务时，请把该会话的权限预设切到 `danger-full-access`，或批准命令提权后重试；不建议把整个 `/dev` 加入额外可写目录。
 
 ### 3.2 日常使用
 
@@ -224,6 +269,7 @@ curl -sS --max-time 5 --unix-socket ~/.dsh/dsh.sock http://127.0.0.1:3080/ -o /d
 | dsh 配置/会话/凭证 | `~/.dsh`（NFS，容器内外共享同一份） |
 | 镜像与容器层 | `/docker/<user>`（本地 ext4，管理员为本机各用户建的 docker data-root） |
 | 悬空镜像清理 | `docker image prune` |
+| GPU 状态/授权 | 宿主机 `nvidia-smi -L`；容器内 `docker exec dsh nvidia-smi -L`（应 8 卡）。GPU 授权只能在 `docker run` 时通过 `--gpus` 指定，修改需重建容器 |
 | **内外版本一致性** | 若宿主机还用 `npx @deepseek-ai/dsh` 跑 CLI，版本需与容器 `dsh --version` 一致——早期版本先升级会做 storage schema 迁移，可能把另一边的会话/配置搞坏。建议统一以容器版为准 |
 | 并发写注意 | 不要在容器内外**同时操作同一个 session**（`~/.dsh/storages`、`sessions` 无并发保护）；不同 session 并行无碍 |
 | 旧方案 | 仓库根目录 `dsh-manage.sh`（宿主机 unshare+socat 方案）已被本容器方案取代，仅留作参考 |
@@ -237,3 +283,4 @@ curl -sS --max-time 5 --unix-socket ~/.dsh/dsh.sock http://127.0.0.1:3080/ -o /d
 3. **唯一入口**：`~/.dsh/dsh.sock`（600，属主本人）+ SSH 登录。拿到 token 的前提是先能连上 SSH。
 4. **token + Host 栅栏**：token 只换一次 cookie（30 天），cookie 绑定 `127.0.0.1:3080` authority，跨 Host 访问被 401 拦截。
 5. **不发布端口的代价**：临时需要局域网直接访问 web UI 时不适用本方案（那需要 `-p` 发布 + 额外认证层，即社区镜像解决的问题）——如真有此需求再单独评估，默认坚持隧道。
+6. **GPU 共享**：容器被授予全部 8 张 GPU，与其他用户/容器共用同一套显卡；显存、算力与驱动故障均无隔离，使用前请用 `nvidia-smi` 查看占用并做好协作。
